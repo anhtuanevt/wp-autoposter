@@ -26,9 +26,10 @@ type Handler struct {
 	sessions  *sessionStore
 	username  string
 	password  string
+	dataDir   string
 }
 
-func NewHandler(database *db.DB, sched *scheduler.Scheduler, username, password string) (*Handler, error) {
+func NewHandler(database *db.DB, sched *scheduler.Scheduler, username, password, dataDir string) (*Handler, error) {
 	funcMap := template.FuncMap{
 		"string": func(v any) string { return fmt.Sprintf("%v", v) },
 	}
@@ -43,6 +44,7 @@ func NewHandler(database *db.DB, sched *scheduler.Scheduler, username, password 
 		sessions:  newSessionStore(),
 		username:  username,
 		password:  password,
+		dataDir:   dataDir,
 	}, nil
 }
 
@@ -191,7 +193,7 @@ func (h *Handler) AddToQueue(w http.ResponseWriter, r *http.Request) {
 	siteKey := r.FormValue("site_key")
 	scheduledStr := r.FormValue("scheduled")
 
-	uploadDir := "data/uploads"
+	uploadDir := h.dataDir + "/uploads"
 	os.MkdirAll(uploadDir, 0755)
 	dest := filepath.Join(uploadDir, header.Filename)
 	f, err := os.Create(dest)
