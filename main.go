@@ -56,7 +56,7 @@ func main() {
 	sched.Start()
 	defer sched.Stop()
 
-	handler, err := web.NewHandler(database, sched)
+	handler, err := web.NewHandler(database, sched, cfg.Auth.Username, cfg.Auth.Password)
 	if err != nil {
 		log.Fatalf("init web handler: %v", err)
 	}

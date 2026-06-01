@@ -23,9 +23,12 @@ type Handler struct {
 	DB        *db.DB
 	Scheduler *scheduler.Scheduler
 	tmpl      *template.Template
+	sessions  *sessionStore
+	username  string
+	password  string
 }
 
-func NewHandler(database *db.DB, sched *scheduler.Scheduler) (*Handler, error) {
+func NewHandler(database *db.DB, sched *scheduler.Scheduler, username, password string) (*Handler, error) {
 	funcMap := template.FuncMap{
 		"string": func(v any) string { return fmt.Sprintf("%v", v) },
 	}
@@ -33,33 +36,51 @@ func NewHandler(database *db.DB, sched *scheduler.Scheduler) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	return &Handler{DB: database, Scheduler: sched, tmpl: tmpl}, nil
+	return &Handler{
+		DB:        database,
+		Scheduler: sched,
+		tmpl:      tmpl,
+		sessions:  newSessionStore(),
+		username:  username,
+		password:  password,
+	}, nil
 }
 
 func (h *Handler) Routes(r chi.Router) {
-	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/queue", http.StatusFound)
+	// Public routes
+	r.Get("/login", h.LoginPage)
+	r.Post("/login", h.DoLogin)
+
+	// Protected routes
+	r.Group(func(r chi.Router) {
+		r.Use(h.requireAuth)
+
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/queue", http.StatusFound)
+		})
+		r.Post("/logout", h.DoLogout)
+
+		r.Get("/sites", h.SitesPage)
+		r.Get("/queue", h.QueuePage)
+		r.Get("/history", h.HistoryPage)
+		r.Get("/logs", h.LogsPage)
+		r.Get("/settings", h.SettingsPage)
+
+		// Sites CRUD
+		r.Post("/api/sites", h.CreateSite)
+		r.Post("/api/sites/{id}", h.UpdateSite)
+		r.Delete("/api/sites/{id}", h.DeleteSite)
+		r.Get("/api/ping/{key}", h.PingSite)
+
+		// Queue
+		r.Post("/api/queue/add", h.AddToQueue)
+		r.Delete("/api/queue/{id}", h.DeleteJob)
+		r.Post("/api/queue/retry/{id}", h.RetryJob)
+
+		// Logs + Settings
+		r.Get("/api/logs/stream", h.LogsStream)
+		r.Post("/api/settings", h.SaveSettings)
 	})
-	r.Get("/sites", h.SitesPage)
-	r.Get("/queue", h.QueuePage)
-	r.Get("/history", h.HistoryPage)
-	r.Get("/logs", h.LogsPage)
-	r.Get("/settings", h.SettingsPage)
-
-	// Sites CRUD
-	r.Post("/api/sites", h.CreateSite)
-	r.Post("/api/sites/{id}", h.UpdateSite)
-	r.Delete("/api/sites/{id}", h.DeleteSite)
-	r.Get("/api/ping/{key}", h.PingSite)
-
-	// Queue
-	r.Post("/api/queue/add", h.AddToQueue)
-	r.Delete("/api/queue/{id}", h.DeleteJob)
-	r.Post("/api/queue/retry/{id}", h.RetryJob)
-
-	// Logs + Settings
-	r.Get("/api/logs/stream", h.LogsStream)
-	r.Post("/api/settings", h.SaveSettings)
 }
 
 func (h *Handler) render(w http.ResponseWriter, name string, data any) {

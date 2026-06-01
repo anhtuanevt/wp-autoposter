@@ -15,6 +15,9 @@
     <a href="/history"  class="text-sm {{if eq .Page "history"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">History</a>
     <a href="/logs"     class="text-sm {{if eq .Page "logs"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Logs</a>
     <a href="/settings" class="text-sm {{if eq .Page "settings"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Settings</a>
+    <form method="POST" action="/logout" class="ml-auto">
+      <button type="submit" class="text-xs text-gray-400 hover:text-red-500">Đăng xuất</button>
+    </form>
   </nav>
   <main class="max-w-5xl mx-auto px-6 py-8">
     {{template "content" .}}

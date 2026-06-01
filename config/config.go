@@ -11,6 +11,12 @@ type Config struct {
 	Server ServerConfig `yaml:"server"`
 	Queue  QueueConfig  `yaml:"queue"`
 	Sites  []SiteConfig `yaml:"sites"`
+	Auth   AuthConfig   `yaml:"auth"`
+}
+
+type AuthConfig struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
 }
 
 type ServerConfig struct {
@@ -43,6 +49,12 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Queue.IntervalMinutes == 0 {
 		cfg.Queue.IntervalMinutes = 120
+	}
+	if cfg.Auth.Username == "" {
+		cfg.Auth.Username = "admin"
+	}
+	if cfg.Auth.Password == "" {
+		cfg.Auth.Password = "admin"
 	}
 	return &cfg, nil
 }
