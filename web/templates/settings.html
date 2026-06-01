@@ -1,0 +1,26 @@
+{{define "content"}}
+<h1 class="text-2xl font-bold mb-6">Settings</h1>
+
+<div class="bg-white rounded-lg border border-gray-200 p-6 max-w-lg">
+  <form hx-post="/api/settings" hx-target="#settings-feedback" hx-swap="innerHTML">
+    <div class="grid gap-5">
+      <div>
+        <label class="text-sm font-semibold text-gray-700">Khoảng cách giữa các bài (phút)</label>
+        <p class="text-xs text-gray-400 mt-0.5 mb-2">Áp dụng khi không chỉ định giờ cụ thể (Queue tự động)</p>
+        <input type="number" name="interval_minutes" value="{{.IntervalMinutes}}" min="1" max="10080" required
+          class="w-full border border-gray-300 rounded px-3 py-2 text-sm">
+      </div>
+    </div>
+    <div class="flex items-center gap-4 mt-5">
+      <button type="submit" class="bg-blue-600 text-white px-5 py-2 rounded text-sm font-medium hover:bg-blue-700">
+        Lưu Settings
+      </button>
+      <span id="settings-feedback" class="text-sm text-gray-400"></span>
+    </div>
+  </form>
+</div>
+{{end}}
+
+{{define "settings-saved"}}
+<span class="text-green-600 font-medium">✓ Đã lưu (interval = {{.IntervalMinutes}} phút)</span>
+{{end}}

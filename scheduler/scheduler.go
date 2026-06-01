@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
-	"wp-autoposter/config"
 	"wp-autoposter/db"
 	"wp-autoposter/models"
 	"wp-autoposter/parser"
@@ -22,15 +22,13 @@ type LogEntry struct {
 
 type Scheduler struct {
 	db    *db.DB
-	cfg   *config.Config
 	cron  *cron.Cron
 	LogCh chan LogEntry
 }
 
-func New(database *db.DB, cfg *config.Config) *Scheduler {
+func New(database *db.DB) *Scheduler {
 	return &Scheduler{
 		db:    database,
-		cfg:   cfg,
 		cron:  cron.New(),
 		LogCh: make(chan LogEntry, 100),
 	}
@@ -73,9 +71,9 @@ func (s *Scheduler) processJob(job models.Job) {
 	s.log("Processing job %d: %s", job.ID, job.Title)
 	s.db.UpdateJobStatus(job.ID, models.StatusProcessing, "", 0, "")
 
-	site, ok := s.cfg.FindSite(job.SiteKey)
-	if !ok {
-		s.failJob(job.ID, fmt.Sprintf("site key %q not found in config", job.SiteKey))
+	site, ok, err := s.db.FindSiteByKey(job.SiteKey)
+	if err != nil || !ok {
+		s.failJob(job.ID, fmt.Sprintf("site key %q not found", job.SiteKey))
 		return
 	}
 
@@ -86,6 +84,7 @@ func (s *Scheduler) processJob(job models.Job) {
 	}
 
 	client := wordpress.NewClient(site.URL, site.Username, site.AppPassword)
+
 
 	replacements := map[string]string{}
 	for _, localPath := range parsed.LocalImages {
@@ -170,12 +169,17 @@ func slugify(s string) string {
 }
 
 func (s *Scheduler) CalcNextScheduledTime(siteKey string) time.Time {
+	intervalMin := 120
+	if val := s.db.GetSetting("interval_minutes", "120"); val != "" {
+		if n, err := strconv.Atoi(val); err == nil && n > 0 {
+			intervalMin = n
+		}
+	}
 	latest, found, err := s.db.GetLatestScheduledTime(siteKey)
 	if err != nil || !found {
 		return time.Now().Add(time.Minute)
 	}
-	interval := time.Duration(s.cfg.Queue.IntervalMinutes) * time.Minute
-	next := latest.Add(interval)
+	next := latest.Add(time.Duration(intervalMin) * time.Minute)
 	if next.Before(time.Now()) {
 		return time.Now().Add(time.Minute)
 	}

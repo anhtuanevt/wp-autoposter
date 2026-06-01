@@ -50,7 +50,99 @@ func migrate(conn *sql.DB) error {
 			wp_post_url  TEXT    NOT NULL,
 			published_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
+		CREATE TABLE IF NOT EXISTS sites (
+			id           INTEGER PRIMARY KEY AUTOINCREMENT,
+			key          TEXT    NOT NULL UNIQUE,
+			name         TEXT    NOT NULL,
+			url          TEXT    NOT NULL,
+			username     TEXT    NOT NULL,
+			app_password TEXT    NOT NULL,
+			created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE IF NOT EXISTS settings (
+			key   TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		);
 	`)
+	return err
+}
+
+// --- Sites ---
+
+func (d *DB) ListSites() ([]models.Site, error) {
+	rows, err := d.conn.Query(`SELECT id, key, name, url, username, app_password, created_at FROM sites ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sites []models.Site
+	for rows.Next() {
+		var s models.Site
+		var raw string
+		if err := rows.Scan(&s.ID, &s.Key, &s.Name, &s.URL, &s.Username, &s.AppPassword, &raw); err != nil {
+			return nil, err
+		}
+		s.CreatedAt, _ = time.Parse("2006-01-02T15:04:05Z", raw)
+		sites = append(sites, s)
+	}
+	return sites, rows.Err()
+}
+
+func (d *DB) FindSiteByKey(key string) (*models.Site, bool, error) {
+	var s models.Site
+	var raw string
+	err := d.conn.QueryRow(`SELECT id, key, name, url, username, app_password, created_at FROM sites WHERE key=?`, key).
+		Scan(&s.ID, &s.Key, &s.Name, &s.URL, &s.Username, &s.AppPassword, &raw)
+	if err == sql.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	s.CreatedAt, _ = time.Parse("2006-01-02T15:04:05Z", raw)
+	return &s, true, nil
+}
+
+func (d *DB) CreateSite(s *models.Site) error {
+	_, err := d.conn.Exec(
+		`INSERT INTO sites (key, name, url, username, app_password) VALUES (?, ?, ?, ?, ?)`,
+		s.Key, s.Name, s.URL, s.Username, s.AppPassword,
+	)
+	return err
+}
+
+func (d *DB) UpdateSite(s *models.Site) error {
+	_, err := d.conn.Exec(
+		`UPDATE sites SET key=?, name=?, url=?, username=?, app_password=? WHERE id=?`,
+		s.Key, s.Name, s.URL, s.Username, s.AppPassword, s.ID,
+	)
+	return err
+}
+
+func (d *DB) DeleteSite(id int64) error {
+	_, err := d.conn.Exec(`DELETE FROM sites WHERE id=?`, id)
+	return err
+}
+
+func (d *DB) CountSites() (int, error) {
+	var n int
+	err := d.conn.QueryRow(`SELECT COUNT(*) FROM sites`).Scan(&n)
+	return n, err
+}
+
+// --- Settings ---
+
+func (d *DB) GetSetting(key, defaultVal string) string {
+	var val string
+	err := d.conn.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&val)
+	if err != nil {
+		return defaultVal
+	}
+	return val
+}
+
+func (d *DB) SetSetting(key, value string) error {
+	_, err := d.conn.Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
 }
 

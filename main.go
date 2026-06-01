@@ -7,6 +7,7 @@ import (
 	"os"
 	"wp-autoposter/config"
 	"wp-autoposter/db"
+	"wp-autoposter/models"
 	"wp-autoposter/scheduler"
 	"wp-autoposter/web"
 
@@ -32,11 +33,30 @@ func main() {
 	}
 	defer database.Close()
 
-	sched := scheduler.New(database, cfg)
+	// Seed sites from config.yaml on first run
+	if count, _ := database.CountSites(); count == 0 && len(cfg.Sites) > 0 {
+		log.Printf("Seeding %d site(s) from config.yaml into database...", len(cfg.Sites))
+		for _, s := range cfg.Sites {
+			database.CreateSite(&models.Site{
+				Key:         s.Key,
+				Name:        s.Name,
+				URL:         s.URL,
+				Username:    s.Username,
+				AppPassword: s.AppPassword,
+			})
+		}
+	}
+
+	// Seed interval_minutes from config.yaml on first run
+	if database.GetSetting("interval_minutes", "") == "" && cfg.Queue.IntervalMinutes > 0 {
+		database.SetSetting("interval_minutes", fmt.Sprintf("%d", cfg.Queue.IntervalMinutes))
+	}
+
+	sched := scheduler.New(database)
 	sched.Start()
 	defer sched.Stop()
 
-	handler, err := web.NewHandler(database, cfg, sched)
+	handler, err := web.NewHandler(database, sched)
 	if err != nil {
 		log.Fatalf("init web handler: %v", err)
 	}

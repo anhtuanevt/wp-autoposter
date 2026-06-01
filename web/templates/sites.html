@@ -1,17 +1,85 @@
 {{define "content"}}
-<h1 class="text-2xl font-bold mb-6">WordPress Sites</h1>
-<div class="grid gap-4">
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-bold">WordPress Sites</h1>
+  <button onclick="openModal(`
+    <h2 class='text-lg font-bold mb-4'>Thêm Site</h2>
+    <form hx-post='/api/sites' hx-target='#sites-table' hx-swap='outerHTML'>
+      <div class='grid gap-3'>
+        <div><label class='text-sm font-medium text-gray-700'>Key (slug, không dấu)</label>
+          <input name='key' required placeholder='my-blog' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+        <div><label class='text-sm font-medium text-gray-700'>Tên hiển thị</label>
+          <input name='name' required placeholder='Blog Chính' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+        <div><label class='text-sm font-medium text-gray-700'>URL WordPress</label>
+          <input name='url' required type='url' placeholder='https://myblog.com' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+        <div><label class='text-sm font-medium text-gray-700'>Username</label>
+          <input name='username' required class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+        <div><label class='text-sm font-medium text-gray-700'>Application Password</label>
+          <input name='app_password' required class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono'></div>
+      </div>
+      <div class='flex gap-3 mt-5'>
+        <button type='submit' class='bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700'>Lưu</button>
+        <button type='button' onclick='closeModal()' class='border border-gray-300 px-4 py-2 rounded text-sm hover:bg-gray-50'>Hủy</button>
+      </div>
+    </form>
+  `)"
+    class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">
+    + Thêm Site
+  </button>
+</div>
+
+<div id="sites-table">
+  {{template "site-rows" .}}
+</div>
+<p class="mt-4 text-sm text-gray-400">Application Password: WP Admin → Users → Profile → Application Passwords.</p>
+{{end}}
+
+{{define "site-rows"}}
+<div class="grid gap-3">
   {{range .Sites}}
-  <div class="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between">
-    <div>
-      <div class="font-semibold">{{.Name}} <span class="text-xs text-gray-400 ml-2">{{.Key}}</span></div>
-      <div class="text-sm text-gray-500">{{.URL}}</div>
+  <div class="bg-white rounded-lg border border-gray-200 p-4">
+    <div class="flex items-center justify-between">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold">{{.Name}}</span>
+          <span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded font-mono">{{.Key}}</span>
+          <span hx-get="/api/ping/{{.Key}}" hx-trigger="load" hx-swap="innerHTML">
+            <span class="text-xs text-gray-400">●</span>
+          </span>
+        </div>
+        <div class="text-sm text-gray-500 mt-0.5 truncate">{{.URL}} · <span class="font-mono">{{.Username}}</span></div>
+      </div>
+      <div class="flex gap-2 ml-4 shrink-0">
+        <button onclick="openModal(`
+          <h2 class='text-lg font-bold mb-4'>Sửa Site</h2>
+          <form hx-post='/api/sites/{{.ID}}' hx-target='#sites-table' hx-swap='outerHTML'>
+            <div class='grid gap-3'>
+              <div><label class='text-sm font-medium text-gray-700'>Key</label>
+                <input name='key' required value='{{.Key}}' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+              <div><label class='text-sm font-medium text-gray-700'>Tên hiển thị</label>
+                <input name='name' required value='{{.Name}}' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+              <div><label class='text-sm font-medium text-gray-700'>URL WordPress</label>
+                <input name='url' required value='{{.URL}}' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+              <div><label class='text-sm font-medium text-gray-700'>Username</label>
+                <input name='username' required value='{{.Username}}' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm'></div>
+              <div><label class='text-sm font-medium text-gray-700'>Application Password</label>
+                <input name='app_password' required value='{{.AppPassword}}' class='mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono'></div>
+            </div>
+            <div class='flex gap-3 mt-5'>
+              <button type='submit' class='bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700'>Lưu</button>
+              <button type='button' onclick='closeModal()' class='border border-gray-300 px-4 py-2 rounded text-sm hover:bg-gray-50'>Hủy</button>
+            </div>
+          </form>
+        `)" class="text-xs text-blue-600 hover:underline px-2 py-1 border border-blue-200 rounded">Sửa</button>
+        <button hx-delete="/api/sites/{{.ID}}" hx-target="#sites-table" hx-swap="outerHTML"
+          hx-confirm="Xóa site {{.Name}}?"
+          class="text-xs text-red-500 hover:underline px-2 py-1 border border-red-200 rounded">Xóa</button>
+      </div>
     </div>
-    <div hx-get="/api/ping/{{.Key}}" hx-trigger="load" hx-swap="innerHTML">
-      <span class="text-xs text-gray-400">Checking...</span>
-    </div>
+  </div>
+  {{else}}
+  <div class="text-center py-12 text-gray-400 bg-white rounded-lg border border-dashed border-gray-300">
+    Chưa có site nào. Nhấn <strong>+ Thêm Site</strong> để bắt đầu.
   </div>
   {{end}}
 </div>
-<p class="mt-4 text-sm text-gray-400">Thêm site: chỉnh sửa <code>config.yaml</code> rồi restart.</p>
 {{end}}

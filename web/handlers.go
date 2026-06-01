@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"wp-autoposter/config"
 	"wp-autoposter/db"
 	"wp-autoposter/models"
 	"wp-autoposter/parser"
@@ -22,12 +21,11 @@ import (
 
 type Handler struct {
 	DB        *db.DB
-	Config    *config.Config
 	Scheduler *scheduler.Scheduler
 	tmpl      *template.Template
 }
 
-func NewHandler(database *db.DB, cfg *config.Config, sched *scheduler.Scheduler) (*Handler, error) {
+func NewHandler(database *db.DB, sched *scheduler.Scheduler) (*Handler, error) {
 	funcMap := template.FuncMap{
 		"string": func(v any) string { return fmt.Sprintf("%v", v) },
 	}
@@ -35,7 +33,7 @@ func NewHandler(database *db.DB, cfg *config.Config, sched *scheduler.Scheduler)
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	return &Handler{DB: database, Config: cfg, Scheduler: sched, tmpl: tmpl}, nil
+	return &Handler{DB: database, Scheduler: sched, tmpl: tmpl}, nil
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -46,12 +44,22 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/queue", h.QueuePage)
 	r.Get("/history", h.HistoryPage)
 	r.Get("/logs", h.LogsPage)
+	r.Get("/settings", h.SettingsPage)
 
+	// Sites CRUD
+	r.Post("/api/sites", h.CreateSite)
+	r.Post("/api/sites/{id}", h.UpdateSite)
+	r.Delete("/api/sites/{id}", h.DeleteSite)
 	r.Get("/api/ping/{key}", h.PingSite)
+
+	// Queue
 	r.Post("/api/queue/add", h.AddToQueue)
 	r.Delete("/api/queue/{id}", h.DeleteJob)
 	r.Post("/api/queue/retry/{id}", h.RetryJob)
+
+	// Logs + Settings
 	r.Get("/api/logs/stream", h.LogsStream)
+	r.Post("/api/settings", h.SaveSettings)
 }
 
 func (h *Handler) render(w http.ResponseWriter, name string, data any) {
@@ -61,26 +69,81 @@ func (h *Handler) render(w http.ResponseWriter, name string, data any) {
 }
 
 func (h *Handler) SitesPage(w http.ResponseWriter, r *http.Request) {
-	h.render(w, "layout.html", map[string]any{"Sites": h.Config.Sites})
+	sites, _ := h.DB.ListSites()
+	h.render(w, "layout.html", map[string]any{"Page": "sites", "Sites": sites})
 }
 
 func (h *Handler) QueuePage(w http.ResponseWriter, r *http.Request) {
 	jobs, _ := h.DB.ListJobs()
-	h.render(w, "layout.html", map[string]any{"Sites": h.Config.Sites, "Jobs": jobs})
+	sites, _ := h.DB.ListSites()
+	h.render(w, "layout.html", map[string]any{"Page": "queue", "Sites": sites, "Jobs": jobs})
 }
 
 func (h *Handler) HistoryPage(w http.ResponseWriter, r *http.Request) {
 	history, _ := h.DB.ListHistory()
-	h.render(w, "layout.html", map[string]any{"History": history})
+	h.render(w, "layout.html", map[string]any{"Page": "history", "History": history})
 }
 
 func (h *Handler) LogsPage(w http.ResponseWriter, r *http.Request) {
-	h.render(w, "layout.html", map[string]any{})
+	h.render(w, "layout.html", map[string]any{"Page": "logs"})
+}
+
+func (h *Handler) SettingsPage(w http.ResponseWriter, r *http.Request) {
+	interval := h.DB.GetSetting("interval_minutes", "120")
+	h.render(w, "layout.html", map[string]any{
+		"Page":            "settings",
+		"IntervalMinutes": interval,
+	})
+}
+
+// --- Sites CRUD ---
+
+func (h *Handler) CreateSite(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	site := &models.Site{
+		Key:         strings.TrimSpace(r.FormValue("key")),
+		Name:        strings.TrimSpace(r.FormValue("name")),
+		URL:         strings.TrimSpace(r.FormValue("url")),
+		Username:    strings.TrimSpace(r.FormValue("username")),
+		AppPassword: strings.TrimSpace(r.FormValue("app_password")),
+	}
+	if err := h.DB.CreateSite(site); err != nil {
+		http.Error(w, "Lỗi tạo site: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	sites, _ := h.DB.ListSites()
+	h.render(w, "site-rows", map[string]any{"Sites": sites})
+}
+
+func (h *Handler) UpdateSite(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.ParseForm()
+	site := &models.Site{
+		ID:          id,
+		Key:         strings.TrimSpace(r.FormValue("key")),
+		Name:        strings.TrimSpace(r.FormValue("name")),
+		URL:         strings.TrimSpace(r.FormValue("url")),
+		Username:    strings.TrimSpace(r.FormValue("username")),
+		AppPassword: strings.TrimSpace(r.FormValue("app_password")),
+	}
+	if err := h.DB.UpdateSite(site); err != nil {
+		http.Error(w, "Lỗi cập nhật site: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	sites, _ := h.DB.ListSites()
+	h.render(w, "site-rows", map[string]any{"Sites": sites})
+}
+
+func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	h.DB.DeleteSite(id)
+	sites, _ := h.DB.ListSites()
+	h.render(w, "site-rows", map[string]any{"Sites": sites})
 }
 
 func (h *Handler) PingSite(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
-	site, ok := h.Config.FindSite(key)
+	site, ok, _ := h.DB.FindSiteByKey(key)
 	if !ok {
 		w.Write([]byte(`<span class="text-xs text-red-500">not found</span>`))
 		return
@@ -92,6 +155,8 @@ func (h *Handler) PingSite(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Write([]byte(`<span class="text-xs text-green-600">● Online</span>`))
 }
+
+// --- Queue ---
 
 func (h *Handler) AddToQueue(w http.ResponseWriter, r *http.Request) {
 	r.ParseMultipartForm(10 << 20)
@@ -140,22 +205,39 @@ func (h *Handler) AddToQueue(w http.ResponseWriter, r *http.Request) {
 	h.DB.CreateJob(job)
 
 	jobs, _ := h.DB.ListJobs()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs})
+	sites, _ := h.DB.ListSites()
+	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
 
 func (h *Handler) DeleteJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	h.DB.DeleteJob(id)
 	jobs, _ := h.DB.ListJobs()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs})
+	sites, _ := h.DB.ListSites()
+	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
 
 func (h *Handler) RetryJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	h.DB.UpdateJobStatus(id, models.StatusPending, "", 0, "")
 	jobs, _ := h.DB.ListJobs()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs})
+	sites, _ := h.DB.ListSites()
+	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
+
+// --- Settings ---
+
+func (h *Handler) SaveSettings(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	interval := strings.TrimSpace(r.FormValue("interval_minutes"))
+	if _, err := strconv.Atoi(interval); err != nil || interval == "" {
+		interval = "120"
+	}
+	h.DB.SetSetting("interval_minutes", interval)
+	h.render(w, "settings-saved", map[string]any{"IntervalMinutes": interval})
+}
+
+// --- Logs ---
 
 func (h *Handler) LogsStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
