@@ -74,12 +74,11 @@ func (h *Handler) requireAuth(next http.Handler) http.Handler {
 }
 
 func (h *Handler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	// Already logged in → redirect
 	if cookie, err := r.Cookie("session"); err == nil && h.sessions.valid(cookie.Value) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	h.render(w, "login.html", nil)
+	h.renderStandalone(w, "login", nil)
 }
 
 func (h *Handler) DoLogin(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +97,7 @@ func (h *Handler) DoLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	h.render(w, "login.html", map[string]any{"Error": "Sai username hoặc password"})
+	h.renderStandalone(w, "login", map[string]any{"Error": "Sai username hoặc password"})
 }
 
 func (h *Handler) DoLogout(w http.ResponseWriter, r *http.Request) {

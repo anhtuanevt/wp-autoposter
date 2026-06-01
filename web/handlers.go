@@ -22,7 +22,7 @@ import (
 type Handler struct {
 	DB        *db.DB
 	Scheduler *scheduler.Scheduler
-	tmpl      *template.Template
+	funcMap   template.FuncMap
 	sessions  *sessionStore
 	username  string
 	password  string
@@ -30,22 +30,54 @@ type Handler struct {
 }
 
 func NewHandler(database *db.DB, sched *scheduler.Scheduler, username, password, dataDir string) (*Handler, error) {
-	funcMap := template.FuncMap{
-		"string": func(v any) string { return fmt.Sprintf("%v", v) },
-	}
-	tmpl, err := template.New("").Funcs(funcMap).ParseGlob("web/templates/*.html")
-	if err != nil {
-		return nil, fmt.Errorf("parse templates: %w", err)
-	}
 	return &Handler{
 		DB:        database,
 		Scheduler: sched,
-		tmpl:      tmpl,
+		funcMap:   template.FuncMap{"string": func(v any) string { return fmt.Sprintf("%v", v) }},
 		sessions:  newSessionStore(),
 		username:  username,
 		password:  password,
 		dataDir:   dataDir,
 	}, nil
+}
+
+// render parses layout + page template so each page gets its own {{define "content"}}.
+func (h *Handler) render(w http.ResponseWriter, page string, data any) {
+	tmpl, err := template.New("layout.html").Funcs(h.funcMap).ParseFiles(
+		"web/templates/layout.html",
+		"web/templates/"+page+".html",
+	)
+	if err != nil {
+		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := tmpl.ExecuteTemplate(w, "layout.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// renderPartial renders a named define inside a page template (for HTMX swaps).
+func (h *Handler) renderPartial(w http.ResponseWriter, page, name string, data any) {
+	tmpl, err := template.New("").Funcs(h.funcMap).ParseFiles("web/templates/" + page + ".html")
+	if err != nil {
+		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := tmpl.ExecuteTemplate(w, name, data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// renderStandalone renders a page that has its own full HTML (no layout).
+func (h *Handler) renderStandalone(w http.ResponseWriter, page string, data any) {
+	tmpl, err := template.New("").Funcs(h.funcMap).ParseFiles("web/templates/" + page + ".html")
+	if err != nil {
+		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := tmpl.ExecuteTemplate(w, page+".html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -85,35 +117,29 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 }
 
-func (h *Handler) render(w http.ResponseWriter, name string, data any) {
-	if err := h.tmpl.ExecuteTemplate(w, name, data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
-}
-
 func (h *Handler) SitesPage(w http.ResponseWriter, r *http.Request) {
 	sites, _ := h.DB.ListSites()
-	h.render(w, "layout.html", map[string]any{"Page": "sites", "Sites": sites})
+	h.render(w, "sites", map[string]any{"Page": "sites", "Sites": sites})
 }
 
 func (h *Handler) QueuePage(w http.ResponseWriter, r *http.Request) {
 	jobs, _ := h.DB.ListJobs()
 	sites, _ := h.DB.ListSites()
-	h.render(w, "layout.html", map[string]any{"Page": "queue", "Sites": sites, "Jobs": jobs})
+	h.render(w, "queue", map[string]any{"Page": "queue", "Sites": sites, "Jobs": jobs})
 }
 
 func (h *Handler) HistoryPage(w http.ResponseWriter, r *http.Request) {
 	history, _ := h.DB.ListHistory()
-	h.render(w, "layout.html", map[string]any{"Page": "history", "History": history})
+	h.render(w, "history", map[string]any{"Page": "history", "History": history})
 }
 
 func (h *Handler) LogsPage(w http.ResponseWriter, r *http.Request) {
-	h.render(w, "layout.html", map[string]any{"Page": "logs"})
+	h.render(w, "logs", map[string]any{"Page": "logs"})
 }
 
 func (h *Handler) SettingsPage(w http.ResponseWriter, r *http.Request) {
 	interval := h.DB.GetSetting("interval_minutes", "120")
-	h.render(w, "layout.html", map[string]any{
+	h.render(w, "settings", map[string]any{
 		"Page":            "settings",
 		"IntervalMinutes": interval,
 	})
@@ -135,7 +161,7 @@ func (h *Handler) CreateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sites, _ := h.DB.ListSites()
-	h.render(w, "site-rows", map[string]any{"Sites": sites})
+	h.renderPartial(w, "sites", "site-rows", map[string]any{"Sites": sites})
 }
 
 func (h *Handler) UpdateSite(w http.ResponseWriter, r *http.Request) {
@@ -154,14 +180,14 @@ func (h *Handler) UpdateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sites, _ := h.DB.ListSites()
-	h.render(w, "site-rows", map[string]any{"Sites": sites})
+	h.renderPartial(w, "sites", "site-rows", map[string]any{"Sites": sites})
 }
 
 func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	h.DB.DeleteSite(id)
 	sites, _ := h.DB.ListSites()
-	h.render(w, "site-rows", map[string]any{"Sites": sites})
+	h.renderPartial(w, "sites", "site-rows", map[string]any{"Sites": sites})
 }
 
 func (h *Handler) PingSite(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +255,7 @@ func (h *Handler) AddToQueue(w http.ResponseWriter, r *http.Request) {
 
 	jobs, _ := h.DB.ListJobs()
 	sites, _ := h.DB.ListSites()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
+	h.renderPartial(w, "queue", "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
 
 func (h *Handler) DeleteJob(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +263,7 @@ func (h *Handler) DeleteJob(w http.ResponseWriter, r *http.Request) {
 	h.DB.DeleteJob(id)
 	jobs, _ := h.DB.ListJobs()
 	sites, _ := h.DB.ListSites()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
+	h.renderPartial(w, "queue", "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
 
 func (h *Handler) RetryJob(w http.ResponseWriter, r *http.Request) {
@@ -245,7 +271,7 @@ func (h *Handler) RetryJob(w http.ResponseWriter, r *http.Request) {
 	h.DB.UpdateJobStatus(id, models.StatusPending, "", 0, "")
 	jobs, _ := h.DB.ListJobs()
 	sites, _ := h.DB.ListSites()
-	h.render(w, "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
+	h.renderPartial(w, "queue", "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
 }
 
 // --- Settings ---
@@ -257,7 +283,7 @@ func (h *Handler) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		interval = "120"
 	}
 	h.DB.SetSetting("interval_minutes", interval)
-	h.render(w, "settings-saved", map[string]any{"IntervalMinutes": interval})
+	h.renderPartial(w, "settings", "settings-saved", map[string]any{"IntervalMinutes": interval})
 }
 
 // --- Logs ---
