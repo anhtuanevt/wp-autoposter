@@ -110,6 +110,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/api/queue/add", h.AddToQueue)
 		r.Delete("/api/queue/{id}", h.DeleteJob)
 		r.Post("/api/queue/retry/{id}", h.RetryJob)
+		r.Post("/api/queue/post-now/{id}", h.PostNow)
 
 		// Logs + Settings
 		r.Get("/api/logs/stream", h.LogsStream)
@@ -269,6 +270,14 @@ func (h *Handler) DeleteJob(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RetryJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	h.DB.UpdateJobStatus(id, models.StatusPending, "", 0, "")
+	jobs, _ := h.DB.ListJobs()
+	sites, _ := h.DB.ListSites()
+	h.renderPartial(w, "queue", "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})
+}
+
+func (h *Handler) PostNow(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	h.Scheduler.ProcessNow(id)
 	jobs, _ := h.DB.ListJobs()
 	sites, _ := h.DB.ListSites()
 	h.renderPartial(w, "queue", "queue-rows", map[string]any{"Jobs": jobs, "Sites": sites})

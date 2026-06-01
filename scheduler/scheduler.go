@@ -168,6 +168,19 @@ func slugify(s string) string {
 	return strings.Trim(s, "-")
 }
 
+func (s *Scheduler) ProcessNow(id int64) {
+	job, err := s.db.GetJob(id)
+	if err != nil || job == nil {
+		s.log("ERROR ProcessNow: job %d not found", id)
+		return
+	}
+	if job.Status != models.StatusPending && job.Status != models.StatusFailed {
+		s.log("SKIP ProcessNow: job %d status=%s", id, job.Status)
+		return
+	}
+	go s.processJob(*job)
+}
+
 func (s *Scheduler) CalcNextScheduledTime(siteKey string) time.Time {
 	intervalMin := 120
 	if val := s.db.GetSetting("interval_minutes", "120"); val != "" {

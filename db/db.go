@@ -166,6 +166,21 @@ func (d *DB) ListJobs() ([]models.Job, error) {
 	return scanJobs(rows)
 }
 
+func (d *DB) GetJob(id int64) (*models.Job, error) {
+	rows, err := d.conn.Query(
+		`SELECT id, file_path, site_key, title, scheduled_at, status, error_msg, wp_post_id, wp_post_url, created_at, updated_at FROM queue_jobs WHERE id=?`, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	jobs, err := scanJobs(rows)
+	if err != nil || len(jobs) == 0 {
+		return nil, err
+	}
+	return &jobs[0], nil
+}
+
 func (d *DB) GetDueJobs() ([]models.Job, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	rows, err := d.conn.Query(
