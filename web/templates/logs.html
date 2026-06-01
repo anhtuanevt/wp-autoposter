@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1 class="text-2xl font-bold mb-4">Live Logs</h1>
+<div id="log-box" class="bg-gray-900 text-green-400 font-mono text-xs rounded-lg p-4 h-96 overflow-y-auto">
+  <div id="log-entries"></div>
+</div>
+<script>
+  const es = new EventSource('/api/logs/stream');
+  const box = document.getElementById('log-entries');
+  es.onmessage = (e) => {
+    const line = document.createElement('div');
+    line.textContent = e.data;
+    box.appendChild(line);
+    document.getElementById('log-box').scrollTop = 99999;
+  };
+</script>
+{{end}}

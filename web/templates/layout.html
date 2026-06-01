@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WP Autoposter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 min-h-screen">
+  <nav class="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-6">
+    <span class="font-bold text-blue-600 text-lg">WP Autoposter</span>
+    <a href="/sites" class="text-sm text-gray-600 hover:text-blue-600">Sites</a>
+    <a href="/queue" class="text-sm text-gray-600 hover:text-blue-600">Queue</a>
+    <a href="/history" class="text-sm text-gray-600 hover:text-blue-600">History</a>
+    <a href="/logs" class="text-sm text-gray-600 hover:text-blue-600">Logs</a>
+  </nav>
+  <main class="max-w-5xl mx-auto px-6 py-8">
+    {{template "content" .}}
+  </main>
+</body>
+</html>

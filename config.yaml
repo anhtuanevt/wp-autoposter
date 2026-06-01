@@ -1,0 +1,18 @@
+server:
+  port: 8080
+
+queue:
+  interval_minutes: 120
+
+sites:
+  - key: my-blog
+    name: "Blog Chính"
+    url: https://myblog.com
+    username: bruce
+    app_password: xxxx-xxxx-xxxx-xxxx-xxxx-xxxx
+
+  - key: review-site
+    name: "Site Review"
+    url: https://reviews.example.com
+    username: bruce
+    app_password: yyyy-yyyy-yyyy-yyyy-yyyy-yyyy

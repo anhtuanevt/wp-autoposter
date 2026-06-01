@@ -1,0 +1,17 @@
+{{define "content"}}
+<h1 class="text-2xl font-bold mb-6">WordPress Sites</h1>
+<div class="grid gap-4">
+  {{range .Sites}}
+  <div class="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between">
+    <div>
+      <div class="font-semibold">{{.Name}} <span class="text-xs text-gray-400 ml-2">{{.Key}}</span></div>
+      <div class="text-sm text-gray-500">{{.URL}}</div>
+    </div>
+    <div hx-get="/api/ping/{{.Key}}" hx-trigger="load" hx-swap="innerHTML">
+      <span class="text-xs text-gray-400">Checking...</span>
+    </div>
+  </div>
+  {{end}}
+</div>
+<p class="mt-4 text-sm text-gray-400">Thêm site: chỉnh sửa <code>config.yaml</code> rồi restart.</p>
+{{end}}

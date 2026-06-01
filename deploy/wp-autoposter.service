@@ -1,0 +1,16 @@
+[Unit]
+Description=WP Autoposter
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/wp-autoposter
+ExecStart=/opt/wp-autoposter/wp-autoposter config.yaml
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

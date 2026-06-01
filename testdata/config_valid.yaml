@@ -1,0 +1,10 @@
+server:
+  port: 8080
+queue:
+  interval_minutes: 60
+sites:
+  - key: test-blog
+    name: "Test Blog"
+    url: https://test.example.com
+    username: admin
+    app_password: test-pass-word
