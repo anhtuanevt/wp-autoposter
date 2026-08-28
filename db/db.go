@@ -38,6 +38,8 @@ func migrate(conn *sql.DB) error {
 			error_msg    TEXT    NOT NULL DEFAULT '',
 			wp_post_id   INTEGER NOT NULL DEFAULT 0,
 			wp_post_url  TEXT    NOT NULL DEFAULT '',
+			categories   TEXT    NOT NULL DEFAULT '',
+			tags         TEXT    NOT NULL DEFAULT '',
 			created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
@@ -64,6 +66,23 @@ func migrate(conn *sql.DB) error {
 			value TEXT NOT NULL
 		);
 	`)
+	if err != nil {
+		return err
+	}
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN categories TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN tags TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN slug TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN content_override TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN cta_text TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN cta_url TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN cta_style TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN ai_vendor TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN language TEXT NOT NULL DEFAULT 'en'`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN draft_mode INTEGER NOT NULL DEFAULT 0`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN topic TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN outline TEXT NOT NULL DEFAULT ''`)
+	conn.Exec(`ALTER TABLE queue_jobs ADD COLUMN content_type TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
@@ -147,9 +166,13 @@ func (d *DB) SetSetting(key, value string) error {
 }
 
 func (d *DB) CreateJob(j *models.Job) (int64, error) {
+	draftMode := 0
+	if j.DraftMode {
+		draftMode = 1
+	}
 	res, err := d.conn.Exec(
-		`INSERT INTO queue_jobs (file_path, site_key, title, scheduled_at, status) VALUES (?, ?, ?, ?, ?)`,
-		j.FilePath, j.SiteKey, j.Title, j.ScheduledAt.UTC().Format(time.RFC3339), string(j.Status),
+		`INSERT INTO queue_jobs (file_path, site_key, title, slug, scheduled_at, status, categories, tags, content_override, cta_text, cta_url, cta_style, source, ai_vendor, language, draft_mode, topic, outline, content_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		j.FilePath, j.SiteKey, j.Title, j.Slug, j.ScheduledAt.UTC().Format(time.RFC3339), string(j.Status), j.Categories, j.Tags, j.ContentOverride, j.CTAText, j.CTAURL, j.CTAStyle, j.Source, j.AIVendor, j.Language, draftMode, j.Topic, j.Outline, j.ContentType,
 	)
 	if err != nil {
 		return 0, err
@@ -158,7 +181,7 @@ func (d *DB) CreateJob(j *models.Job) (int64, error) {
 }
 
 func (d *DB) ListJobs() ([]models.Job, error) {
-	rows, err := d.conn.Query(`SELECT id, file_path, site_key, title, scheduled_at, status, error_msg, wp_post_id, wp_post_url, created_at, updated_at FROM queue_jobs ORDER BY scheduled_at ASC`)
+	rows, err := d.conn.Query(`SELECT id, file_path, site_key, title, slug, scheduled_at, status, error_msg, wp_post_id, wp_post_url, categories, tags, content_override, cta_text, cta_url, cta_style, source, ai_vendor, language, draft_mode, topic, outline, content_type, created_at, updated_at FROM queue_jobs ORDER BY scheduled_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +191,7 @@ func (d *DB) ListJobs() ([]models.Job, error) {
 
 func (d *DB) GetJob(id int64) (*models.Job, error) {
 	rows, err := d.conn.Query(
-		`SELECT id, file_path, site_key, title, scheduled_at, status, error_msg, wp_post_id, wp_post_url, created_at, updated_at FROM queue_jobs WHERE id=?`, id,
+		`SELECT id, file_path, site_key, title, slug, scheduled_at, status, error_msg, wp_post_id, wp_post_url, categories, tags, content_override, cta_text, cta_url, cta_style, source, ai_vendor, language, draft_mode, topic, outline, content_type, created_at, updated_at FROM queue_jobs WHERE id=?`, id,
 	)
 	if err != nil {
 		return nil, err
@@ -184,7 +207,7 @@ func (d *DB) GetJob(id int64) (*models.Job, error) {
 func (d *DB) GetDueJobs() ([]models.Job, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	rows, err := d.conn.Query(
-		`SELECT id, file_path, site_key, title, scheduled_at, status, error_msg, wp_post_id, wp_post_url, created_at, updated_at FROM queue_jobs WHERE status = 'pending' AND scheduled_at <= ? ORDER BY scheduled_at ASC`,
+		`SELECT id, file_path, site_key, title, slug, scheduled_at, status, error_msg, wp_post_id, wp_post_url, categories, tags, content_override, cta_text, cta_url, cta_style, source, ai_vendor, language, draft_mode, topic, outline, content_type, created_at, updated_at FROM queue_jobs WHERE status = 'pending' AND scheduled_at <= ? ORDER BY scheduled_at ASC`,
 		now,
 	)
 	if err != nil {
@@ -198,6 +221,18 @@ func (d *DB) UpdateJobStatus(id int64, status models.JobStatus, errMsg string, w
 	_, err := d.conn.Exec(
 		`UPDATE queue_jobs SET status=?, error_msg=?, wp_post_id=?, wp_post_url=?, updated_at=? WHERE id=?`,
 		string(status), errMsg, wpPostID, wpPostURL, time.Now().UTC().Format(time.RFC3339), id,
+	)
+	return err
+}
+
+func (d *DB) UpdateJob(j *models.Job) error {
+	draftMode := 0
+	if j.DraftMode {
+		draftMode = 1
+	}
+	_, err := d.conn.Exec(
+		`UPDATE queue_jobs SET title=?, slug=?, categories=?, tags=?, cta_text=?, cta_url=?, cta_style=?, content_override=?, source=?, ai_vendor=?, language=?, draft_mode=?, topic=?, outline=?, content_type=?, updated_at=? WHERE id=?`,
+		j.Title, j.Slug, j.Categories, j.Tags, j.CTAText, j.CTAURL, j.CTAStyle, j.ContentOverride, j.Source, j.AIVendor, j.Language, draftMode, j.Topic, j.Outline, j.ContentType, time.Now().UTC().Format(time.RFC3339), j.ID,
 	)
 	return err
 }
@@ -255,9 +290,11 @@ func scanJobs(rows *sql.Rows) ([]models.Job, error) {
 	for rows.Next() {
 		var j models.Job
 		var scheduledRaw, createdRaw, updatedRaw string
-		if err := rows.Scan(&j.ID, &j.FilePath, &j.SiteKey, &j.Title, &scheduledRaw, (*string)(&j.Status), &j.ErrorMsg, &j.WPPostID, &j.WPPostURL, &createdRaw, &updatedRaw); err != nil {
+		var draftMode int
+		if err := rows.Scan(&j.ID, &j.FilePath, &j.SiteKey, &j.Title, &j.Slug, &scheduledRaw, (*string)(&j.Status), &j.ErrorMsg, &j.WPPostID, &j.WPPostURL, &j.Categories, &j.Tags, &j.ContentOverride, &j.CTAText, &j.CTAURL, &j.CTAStyle, &j.Source, &j.AIVendor, &j.Language, &draftMode, &j.Topic, &j.Outline, &j.ContentType, &createdRaw, &updatedRaw); err != nil {
 			return nil, err
 		}
+		j.DraftMode = draftMode != 0
 		j.ScheduledAt, _ = time.Parse(time.RFC3339, scheduledRaw)
 		j.CreatedAt, _ = time.Parse(time.RFC3339, createdRaw)
 		j.UpdatedAt, _ = time.Parse(time.RFC3339, updatedRaw)

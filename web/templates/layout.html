@@ -12,6 +12,8 @@
     <span class="font-bold text-blue-600 text-lg">WP Autoposter</span>
     <a href="/sites"    class="text-sm {{if eq .Page "sites"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Sites</a>
     <a href="/queue"    class="text-sm {{if eq .Page "queue"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Queue</a>
+    <a href="/generate" class="text-sm {{if eq .Page "generate"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">AI Generate</a>
+    <a href="/gdocs"    class="text-sm {{if eq .Page "gdocs"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Google Docs</a>
     <a href="/history"  class="text-sm {{if eq .Page "history"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">History</a>
     <a href="/logs"     class="text-sm {{if eq .Page "logs"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Logs</a>
     <a href="/settings" class="text-sm {{if eq .Page "settings"}}text-blue-600 font-medium{{else}}text-gray-600 hover:text-blue-600{{end}}">Settings</a>
@@ -28,6 +30,13 @@
   <div id="modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div id="modal-content" class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6"></div>
   </div>
+
+  <!-- Editor drawer (right-side, wider) -->
+  <div id="editor-backdrop" class="hidden fixed inset-0 bg-black/40 z-40" onclick="closeEditor()"></div>
+  <div id="editor-drawer" class="hidden fixed inset-y-0 right-0 z-50 bg-white shadow-2xl overflow-y-auto" style="width:min(700px,100vw)">
+    <div id="editor-content" class="p-6 min-h-full"></div>
+  </div>
+
   <script>
     function openModal(html) {
       document.getElementById('modal-content').innerHTML = html;
@@ -39,9 +48,21 @@
       document.getElementById('modal-backdrop').classList.add('hidden');
       document.getElementById('modal').classList.add('hidden');
     }
+    function openEditor(html) {
+      var el = document.getElementById('editor-content');
+      el.innerHTML = html;
+      document.getElementById('editor-backdrop').classList.remove('hidden');
+      document.getElementById('editor-drawer').classList.remove('hidden');
+      htmx.process(el);
+    }
+    function closeEditor() {
+      document.getElementById('editor-backdrop').classList.add('hidden');
+      document.getElementById('editor-drawer').classList.add('hidden');
+    }
     document.addEventListener('htmx:afterSwap', function(e) {
       if (e.detail.target.id === 'sites-table' || e.detail.target.id === 'queue-table') {
         closeModal();
+        closeEditor();
       }
     });
   </script>

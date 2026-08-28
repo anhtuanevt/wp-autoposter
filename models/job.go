@@ -12,15 +12,29 @@ const (
 )
 
 type Job struct {
-	ID          int64
-	FilePath    string
-	SiteKey     string
-	Title       string
-	ScheduledAt time.Time
-	Status      JobStatus
-	ErrorMsg    string
-	WPPostID    int64
-	WPPostURL   string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID              int64
+	FilePath        string
+	SiteKey         string
+	Title           string
+	Slug            string
+	ScheduledAt     time.Time
+	Status          JobStatus
+	ErrorMsg        string
+	WPPostID        int64
+	WPPostURL       string
+	Categories      string
+	Tags            string
+	ContentOverride string
+	CTAText         string
+	CTAURL          string
+	CTAStyle        string
+	Source          string
+	AIVendor        string
+	Language        string
+	DraftMode       bool
+	Topic           string
+	Outline         string
+	ContentType     string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }

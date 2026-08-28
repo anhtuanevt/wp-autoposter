@@ -8,15 +8,19 @@ auth:
 queue:
   interval_minutes: 120
 
-sites:
-  - key: my-blog
-    name: "Blog Chính"
-    url: https://myblog.com
-    username: bruce
-    app_password: xxxx-xxxx-xxxx-xxxx-xxxx-xxxx
+ai:
+  openai_api_key: ""
+  openai_model: "gpt-4o"
+  claude_api_key: ""
+  claude_model: "claude-sonnet-4-20250514"
+  default_vendor: "openai"
+  default_language: "en"
+  gdocs_credentials_file: ""
 
-  - key: review-site
-    name: "Site Review"
-    url: https://reviews.example.com
-    username: bruce
-    app_password: yyyy-yyyy-yyyy-yyyy-yyyy-yyyy
+sites:
+
+  - key: blackboxreview
+    name: "BlackBox Review"
+    url: https://blackboxreview.net
+    username: admin
+    app_password: lun3 eBfb AxE5 RaNS 61Ew gnDr

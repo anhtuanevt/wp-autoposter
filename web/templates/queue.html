@@ -8,26 +8,281 @@
 </div>
 
 <div id="add-form" class="hidden bg-white border border-gray-200 rounded-lg p-4 mb-6">
-  <form hx-post="/api/queue/add" hx-target="#queue-table" hx-swap="outerHTML" enctype="multipart/form-data">
+  <!-- Mode toggle -->
+  <div class="flex gap-1 mb-4 border-b pb-3">
+    <button type="button" id="tab-single-btn" onclick="switchFileMode('single')"
+      class="px-3 py-1.5 rounded text-xs font-medium bg-blue-600 text-white">
+      Single file
+    </button>
+    <button type="button" id="tab-multi-btn" onclick="switchFileMode('multi')"
+      class="px-3 py-1.5 rounded text-xs font-medium text-gray-600 hover:bg-gray-100">
+      Multiple files
+    </button>
+  </div>
+
+  <!-- Single file: parse + open editor -->
+  <div id="add-single-section">
     <div class="grid grid-cols-2 gap-4">
       <div>
         <label class="text-sm font-medium text-gray-700">File .md</label>
-        <input type="file" name="file" accept=".md" required class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
+        <input type="file" id="single-file-input" accept=".md,.zip" class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
+        <p class="text-xs text-gray-400 mt-1">Hỗ trợ .md hoặc .zip (chứa .md + ảnh)</p>
       </div>
       <div>
         <label class="text-sm font-medium text-gray-700">Site</label>
-        <select name="site_key" required class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
+        <select id="single-site-select" class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
           {{range .Sites}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
         </select>
       </div>
-      <div>
-        <label class="text-sm font-medium text-gray-700">Scheduled (để trống = queue tự động)</label>
-        <input type="datetime-local" name="scheduled" class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
-      </div>
     </div>
-    <button type="submit" class="mt-4 bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">Add to Queue</button>
-  </form>
+    <div class="mt-4 flex items-center gap-3">
+      <button type="button" onclick="loadSingleFile()"
+              class="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">
+        Load &amp; Edit
+      </button>
+      <span id="single-loading" class="hidden text-xs text-gray-400">Đang parse file...</span>
+    </div>
+  </div>
+
+  <!-- Multiple files: batch add -->
+  <div id="add-multi-section" class="hidden">
+    <form hx-post="/api/queue/add" hx-target="#queue-table" hx-swap="innerHTML" enctype="multipart/form-data">
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="text-sm font-medium text-gray-700">Files .md</label>
+          <input type="file" name="files" multiple accept=".md,.zip" required
+                 class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
+          <p class="text-xs text-gray-400 mt-1">Chọn nhiều file. Mỗi file tự động lấy lịch theo interval.</p>
+        </div>
+        <div>
+          <label class="text-sm font-medium text-gray-700">Site</label>
+          <select name="site_key" required class="mt-1 block w-full text-sm border border-gray-300 rounded px-3 py-2">
+            {{range .Sites}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="mt-4 bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">
+        Add All to Queue
+      </button>
+    </form>
+  </div>
 </div>
+
+<script>
+function escHtml(s) {
+  var d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function switchFileMode(mode) {
+  var isSingle = mode === 'single';
+  document.getElementById('add-single-section').classList.toggle('hidden', !isSingle);
+  document.getElementById('add-multi-section').classList.toggle('hidden', isSingle);
+  document.getElementById('tab-single-btn').className = 'px-3 py-1.5 rounded text-xs font-medium ' + (isSingle ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100');
+  document.getElementById('tab-multi-btn').className = 'px-3 py-1.5 rounded text-xs font-medium ' + (!isSingle ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100');
+}
+
+function loadSingleFile() {
+  var fileInput = document.getElementById('single-file-input');
+  var siteKey = document.getElementById('single-site-select').value;
+  if (!fileInput.files || !fileInput.files[0]) {
+    alert('Chọn file .md hoặc .zip trước');
+    return;
+  }
+  var loading = document.getElementById('single-loading');
+  loading.classList.remove('hidden');
+
+  var data = new FormData();
+  data.append('file', fileInput.files[0]);
+  data.append('site_key', siteKey);
+
+  var el = document.getElementById('editor-content');
+  el.innerHTML = '<div class="flex items-center justify-center h-32 text-gray-400 text-sm">Đang parse file...</div>';
+  document.getElementById('editor-backdrop').classList.remove('hidden');
+  document.getElementById('editor-drawer').classList.remove('hidden');
+
+  fetch('/api/queue/load-file', { method: 'POST', body: data })
+    .then(function(r) {
+      if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
+      return r.text();
+    })
+    .then(function(html) {
+      el.innerHTML = html;
+      htmx.process(el);
+      initCTASamples();
+      loading.classList.add('hidden');
+    })
+    .catch(function(err) {
+      el.innerHTML = '<div class="text-red-500 text-sm p-4">Lỗi: ' + err.message + '</div>';
+      loading.classList.add('hidden');
+    });
+}
+
+function previewJob(id) {
+  var el = document.getElementById('editor-content');
+  el.innerHTML = '<div class="flex items-center justify-center h-32 text-gray-400 text-sm">Đang tải...</div>';
+  document.getElementById('editor-backdrop').classList.remove('hidden');
+  document.getElementById('editor-drawer').classList.remove('hidden');
+  fetch('/api/queue/' + id + '/edit')
+    .then(function(r) { return r.text(); })
+    .then(function(html) {
+      el.innerHTML = html;
+      htmx.process(el);
+      initCTASamples();
+    })
+    .catch(function(err) {
+      el.innerHTML = '<div class="text-red-500 text-sm p-4">Lỗi: ' + err.message + '</div>';
+    });
+}
+
+function loadEditTerms() {
+  var form = document.getElementById('edit-job-form');
+  var siteKey = form.dataset.site;
+  var currentCats = (form.dataset.cats || '').split(',').map(function(s){return s.trim();}).filter(Boolean);
+  var currentTags = (form.dataset.tags || '').split(',').map(function(s){return s.trim();}).filter(Boolean);
+  var catText = document.getElementById('edit-cat-text');
+  var tagText = document.getElementById('edit-tag-text');
+  if (catText && catText.value) currentCats = catText.value.split(',').map(function(s){return s.trim();}).filter(Boolean);
+  if (tagText && tagText.value) currentTags = tagText.value.split(',').map(function(s){return s.trim();}).filter(Boolean);
+
+  var loading = document.getElementById('edit-terms-loading');
+  var area = document.getElementById('edit-terms-area');
+  var textArea = document.getElementById('edit-terms-text');
+  loading.classList.remove('hidden');
+  area.classList.add('hidden');
+
+  Promise.all([
+    fetch('/api/terms/' + siteKey + '/categories').then(function(r){ return r.json(); }),
+    fetch('/api/terms/' + siteKey + '/tags').then(function(r){ return r.json(); })
+  ]).then(function(results) {
+    var cats = results[0] || [];
+    var tags = results[1] || [];
+
+    var catList = document.getElementById('edit-cat-list');
+    catList.innerHTML = '';
+    cats.forEach(function(c) {
+      var checked = currentCats.indexOf(c.name) >= 0 ? 'checked' : '';
+      var label = document.createElement('label');
+      label.className = 'flex items-center gap-1.5 cursor-pointer';
+      label.innerHTML = '<input type="checkbox" class="edit-term-cat rounded" value="' + escHtml(c.name) + '" ' + checked + '> <span>' + escHtml(c.name) + '</span>' + (c.count ? ' <span class="text-gray-400 text-xs">(' + c.count + ')</span>' : '');
+      catList.appendChild(label);
+    });
+
+    var tagList = document.getElementById('edit-tag-list');
+    tagList.innerHTML = '';
+    tags.forEach(function(t) {
+      var checked = currentTags.indexOf(t.name) >= 0 ? 'checked' : '';
+      var label = document.createElement('label');
+      label.className = 'flex items-center gap-1.5 cursor-pointer';
+      label.innerHTML = '<input type="checkbox" class="edit-term-tag rounded" value="' + escHtml(t.name) + '" ' + checked + '> <span>' + escHtml(t.name) + '</span>' + (t.count ? ' <span class="text-gray-400 text-xs">(' + t.count + ')</span>' : '');
+      tagList.appendChild(label);
+    });
+
+    loading.classList.add('hidden');
+    area.classList.remove('hidden');
+    if (textArea) textArea.classList.add('hidden');
+  }).catch(function(err) {
+    loading.textContent = 'Lỗi: ' + err.message;
+  });
+}
+
+// ── CTA Samples & Auto-suggest ──────────────────────────────────────────────
+var ctaSamples = [
+  { text: 'Buy Now',            style: 'button' },
+  { text: 'Check Best Price',   style: 'button' },
+  { text: 'Get the Deal',       style: 'button' },
+  { text: 'Order Now',          style: 'button' },
+  { text: 'View Details',       style: 'button' },
+  { text: 'Compare Prices',     style: 'button' },
+  { text: 'Learn More',         style: 'text'   },
+  { text: 'Read Full Review',   style: 'text'   },
+];
+
+function initCTASamples() {
+  var container = document.getElementById('cta-samples');
+  if (!container) return;
+  container.innerHTML = '';
+  ctaSamples.forEach(function(s) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = s.text;
+    btn.dataset.style = s.style;
+    btn.className = 'px-2.5 py-1 text-xs rounded-full border border-gray-200 text-gray-600 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 transition-colors';
+    btn.onclick = function() {
+      document.querySelector('[name="cta_text"]').value = s.text;
+      document.querySelector('[name="cta_style"]').value = s.style;
+      container.querySelectorAll('button').forEach(function(b) {
+        b.classList.remove('border-blue-500', 'bg-blue-50', 'text-blue-700');
+      });
+      btn.classList.add('border-blue-500', 'bg-blue-50', 'text-blue-700');
+    };
+    container.appendChild(btn);
+  });
+  autoSuggestCTA();
+}
+
+function autoSuggestCTA() {
+  var titleEl = document.querySelector('[name="title"]');
+  var ctaEl   = document.querySelector('[name="cta_text"]');
+  if (!titleEl || !ctaEl || ctaEl.value) return;
+
+  var t = titleEl.value.toLowerCase();
+  var pick = ctaSamples[0];
+  if (/review|đánh giá|nhận xét/.test(t))           pick = ctaSamples.find(function(s){ return s.text === 'Read Full Review'; }) || pick;
+  else if (/so sánh|compare|vs/.test(t))             pick = ctaSamples.find(function(s){ return s.text === 'Compare Prices'; })    || pick;
+  else if (/tốt nhất|best|top/.test(t))              pick = ctaSamples.find(function(s){ return s.text === 'Check Best Price'; })  || pick;
+  else if (/hướng dẫn|guide|cách|how to/.test(t))   pick = ctaSamples.find(function(s){ return s.text === 'Learn More'; })        || pick;
+
+  ctaEl.value = pick.text;
+  var styleEl = document.querySelector('[name="cta_style"]');
+  if (styleEl) styleEl.value = pick.style;
+
+  var container = document.getElementById('cta-samples');
+  if (container) container.querySelectorAll('button').forEach(function(b) {
+    if (b.textContent === pick.text) b.classList.add('border-blue-500', 'bg-blue-50', 'text-blue-700');
+  });
+}
+
+// ── Content editor toolbar ───────────────────────────────────────────────────
+function editorCmd(cmd, value) {
+  document.getElementById('content-editor').focus();
+  document.execCommand(cmd, false, value || null);
+}
+function editorInsertLink() {
+  var sel = window.getSelection();
+  var defaultText = sel && sel.toString() ? sel.toString() : '';
+  var url = prompt('URL:', 'https://');
+  if (url) editorCmd('createLink', url);
+}
+function editorFormatBlock(tag) {
+  document.getElementById('content-editor').focus();
+  document.execCommand('formatBlock', false, '<' + tag + '>');
+}
+
+function collectEditTerms() {
+  var area = document.getElementById('edit-terms-area');
+  if (area && !area.classList.contains('hidden')) {
+    var cats = [];
+    document.querySelectorAll('.edit-term-cat:checked').forEach(function(el) { cats.push(el.value); });
+    document.getElementById('edit-input-categories').value = cats.join(',');
+    var tags = [];
+    document.querySelectorAll('.edit-term-tag:checked').forEach(function(el) { tags.push(el.value); });
+    document.getElementById('edit-input-tags').value = tags.join(',');
+  } else {
+    var catText = document.getElementById('edit-cat-text');
+    var tagText = document.getElementById('edit-tag-text');
+    document.getElementById('edit-input-categories').value = catText ? catText.value : '';
+    document.getElementById('edit-input-tags').value = tagText ? tagText.value : '';
+  }
+  // Capture contenteditable content
+  var editor = document.getElementById('content-editor');
+  var contentInput = document.getElementById('content-override-input');
+  if (editor && contentInput) {
+    contentInput.value = editor.innerHTML;
+  }
+}
+</script>
 
 <div id="queue-table">
   {{template "queue-rows" .}}
@@ -35,20 +290,27 @@
 {{end}}
 
 {{define "queue-rows"}}
-<table class="w-full bg-white rounded-lg border border-gray-200 text-sm">
+<table class="w-full table-fixed bg-white rounded-lg border border-gray-200 text-sm">
   <thead class="bg-gray-50 border-b border-gray-200">
     <tr>
-      <th class="text-left px-4 py-3 font-medium text-gray-600">Title</th>
-      <th class="text-left px-4 py-3 font-medium text-gray-600">Site</th>
-      <th class="text-left px-4 py-3 font-medium text-gray-600">Scheduled</th>
-      <th class="text-left px-4 py-3 font-medium text-gray-600">Status</th>
-      <th class="px-4 py-3"></th>
+      <th class="w-1/4 text-left px-4 py-3 font-medium text-gray-600">Title</th>
+      <th class="w-1/5 text-left px-4 py-3 font-medium text-gray-600">Site</th>
+      <th class="w-1/6 text-left px-4 py-3 font-medium text-gray-600">Scheduled</th>
+      <th class="w-1/4 text-left px-4 py-3 font-medium text-gray-600">Status</th>
+      <th class="w-36 px-4 py-3"></th>
     </tr>
   </thead>
   <tbody class="divide-y divide-gray-100">
     {{range .Jobs}}
     <tr>
-      <td class="px-4 py-3 font-medium">{{.Title}}</td>
+      <td class="px-4 py-3 font-medium">
+        {{.Title}}
+        {{if .Slug}}<div class="text-xs text-gray-400 font-mono mt-0.5">/{{.Slug}}</div>{{end}}
+        {{if or .Categories .Tags}}<div class="mt-0.5 flex flex-wrap gap-1">
+          {{if .Categories}}{{range split .Categories ","}}<span class="bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded text-[10px]">{{.}}</span>{{end}}{{end}}
+          {{if .Tags}}{{range split .Tags ","}}<span class="bg-purple-50 text-purple-600 px-1.5 py-0.5 rounded text-[10px]">{{.}}</span>{{end}}{{end}}
+        </div>{{end}}
+      </td>
       <td class="px-4 py-3 text-gray-500">{{.SiteKey}}</td>
       <td class="px-4 py-3 text-gray-500">{{.ScheduledAt.Format "02/01 15:04"}}</td>
       <td class="px-4 py-3">
@@ -56,22 +318,28 @@
         {{else if eq (string .Status) "processing"}}<span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs">processing</span>
         {{else if eq (string .Status) "done"}}<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs">done</span>
         {{else}}<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs">failed</span>{{end}}
+        {{if .WPPostURL}}<div class="mt-1"><a href="{{.WPPostURL}}" target="_blank" rel="noopener" class="text-xs text-blue-600 hover:underline">Xem bài</a></div>{{end}}
+        {{if .ErrorMsg}}<div class="mt-1 max-w-xs break-words text-xs text-red-500" title="{{.ErrorMsg}}">{{short .ErrorMsg 140}}</div>{{end}}
       </td>
       <td class="px-4 py-3 text-right flex items-center justify-end gap-3">
         {{if eq (string .Status) "pending"}}
-        <button hx-post="/api/queue/post-now/{{.ID}}" hx-target="#queue-table" hx-swap="outerHTML"
+        <button onclick="previewJob({{.ID}})"
+          class="text-xs text-indigo-600 hover:underline font-medium">✎ Edit</button>
+        <button hx-post="/api/queue/post-now/{{.ID}}" hx-target="#queue-table" hx-swap="innerHTML"
           hx-confirm="Post bài này ngay bây giờ?"
           class="text-xs text-green-600 hover:underline font-medium">▶ Post ngay</button>
         {{end}}
         {{if eq (string .Status) "failed"}}
-        <button hx-post="/api/queue/post-now/{{.ID}}" hx-target="#queue-table" hx-swap="outerHTML"
+        <button onclick="previewJob({{.ID}})"
+          class="text-xs text-indigo-600 hover:underline font-medium">✎ Edit</button>
+        <button hx-post="/api/queue/post-now/{{.ID}}" hx-target="#queue-table" hx-swap="innerHTML"
           hx-confirm="Post lại bài này ngay?"
           class="text-xs text-green-600 hover:underline font-medium">▶ Post ngay</button>
-        <button hx-post="/api/queue/retry/{{.ID}}" hx-target="#queue-table" hx-swap="outerHTML"
+        <button hx-post="/api/queue/retry/{{.ID}}" hx-target="#queue-table" hx-swap="innerHTML"
           class="text-xs text-blue-600 hover:underline">Reset</button>
         {{end}}
         {{if ne (string .Status) "done"}}
-        <button hx-delete="/api/queue/{{.ID}}" hx-target="#queue-table" hx-swap="outerHTML" hx-confirm="Xóa job này?"
+        <button hx-delete="/api/queue/{{.ID}}" hx-target="#queue-table" hx-swap="innerHTML" hx-confirm="Xóa job này?"
           class="text-xs text-red-400 hover:underline">Xóa</button>
         {{end}}
       </td>
@@ -81,4 +349,302 @@
     {{end}}
   </tbody>
 </table>
+{{end}}
+
+{{define "job-create-form"}}
+<div class="flex items-center justify-between mb-6">
+  <h2 class="text-base font-bold text-gray-900">New Post</h2>
+  <button onclick="closeEditor()" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+</div>
+<form id="edit-job-form"
+      data-site="{{.Job.SiteKey}}"
+      data-cats="{{.Job.Categories}}"
+      data-tags="{{.Job.Tags}}"
+      hx-post="/api/queue/create"
+      hx-target="#queue-table"
+      hx-swap="innerHTML">
+
+  <input type="hidden" name="file_path" value="{{.Job.FilePath}}">
+  <input type="hidden" name="site_key" value="{{.Job.SiteKey}}">
+
+  <div class="mb-4">
+    <label class="block text-xs font-medium text-gray-700 mb-1">Title</label>
+    <input type="text" name="title" value="{{.Job.Title}}" required
+           class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+  </div>
+
+  <div class="mb-4">
+    <label class="block text-xs font-medium text-gray-700 mb-1">URL Slug</label>
+    <input type="text" name="slug" value="{{.Job.Slug}}"
+           placeholder="auto-generated from title if empty"
+           class="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+    <p class="text-xs text-gray-400 mt-1">Để trống = tự động từ title khi post</p>
+  </div>
+
+  <div class="mb-4">
+    <label class="block text-xs font-medium text-gray-700 mb-1">Scheduled</label>
+    <input type="datetime-local" name="scheduled" value="{{.Scheduled}}"
+           class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+    <p class="text-xs text-gray-400 mt-1">Để trống = tự động queue theo interval</p>
+  </div>
+
+  <div class="mb-4 border-t pt-4">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-xs font-medium text-gray-700">Categories &amp; Tags</span>
+      <button type="button" onclick="loadEditTerms()"
+              class="ml-auto bg-gray-100 text-gray-700 px-3 py-1 rounded text-xs font-medium hover:bg-gray-200">
+        Load from WordPress
+      </button>
+    </div>
+    <div id="edit-terms-loading" class="hidden text-xs text-gray-400 py-2">Đang load...</div>
+    <div id="edit-terms-area" class="hidden grid grid-cols-2 gap-4 mb-3">
+      <div>
+        <label class="text-xs font-medium text-gray-500">Categories</label>
+        <div id="edit-cat-list" class="mt-1 max-h-36 overflow-y-auto border border-gray-200 rounded p-2 text-sm space-y-1"></div>
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Tags</label>
+        <div id="edit-tag-list" class="mt-1 max-h-36 overflow-y-auto border border-gray-200 rounded p-2 text-sm space-y-1"></div>
+      </div>
+    </div>
+    <div id="edit-terms-text" class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="text-xs font-medium text-gray-500">Categories</label>
+        <input type="text" id="edit-cat-text" value="{{.Job.Categories}}"
+               placeholder="cat1, cat2"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Tags</label>
+        <input type="text" id="edit-tag-text" value="{{.Job.Tags}}"
+               placeholder="tag1, tag2"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+    </div>
+  </div>
+
+  <input type="hidden" name="categories" id="edit-input-categories">
+  <input type="hidden" name="tags" id="edit-input-tags">
+
+  <!-- CTA -->
+  <div class="mb-4 border-t pt-4">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-xs font-medium text-gray-700">Call to Action</span>
+      {{if .Job.CTAURL}}<span class="text-[10px] text-green-600 bg-green-50 px-1.5 py-0.5 rounded">from frontmatter</span>{{end}}
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="col-span-2">
+        <label class="text-xs font-medium text-gray-500">URL</label>
+        <input type="text" name="cta_url" value="{{.Job.CTAURL}}"
+               placeholder="https://affiliate-link.com"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Text</label>
+        <input type="text" name="cta_text" value="{{.Job.CTAText}}"
+               placeholder="Xem sản phẩm"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Style</label>
+        <select name="cta_style" class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+          <option value="button"  {{if eq .Job.CTAStyle "button"}} selected{{end}}>Button (filled)</option>
+          <option value="outline" {{if eq .Job.CTAStyle "outline"}}selected{{end}}>Button (outline)</option>
+          <option value="banner"  {{if eq .Job.CTAStyle "banner"}} selected{{end}}>Banner</option>
+          <option value="card"    {{if eq .Job.CTAStyle "card"}}   selected{{end}}>Card</option>
+          <option value="minimal" {{if eq .Job.CTAStyle "minimal"}}selected{{end}}>Minimal</option>
+          <option value="text"    {{if eq .Job.CTAStyle "text"}}   selected{{end}}>Text link</option>
+        </select>
+      </div>
+    </div>
+    <!-- CTA samples -->
+    <div class="mt-3">
+      <p class="text-[10px] text-gray-400 mb-1.5">Quick pick:</p>
+      <div id="cta-samples" class="flex flex-wrap gap-1.5"></div>
+    </div>
+    <p class="text-[10px] text-gray-400 mt-2">CTA append cuối bài. Nếu có URL → tự thêm affiliate disclosure.</p>
+  </div>
+
+  <!-- Content -->
+  <div class="mb-4 border-t pt-4">
+    <label class="text-xs font-medium text-gray-700 block mb-2">Content</label>
+    {{template "editor-toolbar" .}}
+    <div id="content-editor"
+         contenteditable="true"
+         class="border border-gray-200 rounded-b p-4 min-h-48 max-h-[52vh] overflow-y-auto text-sm text-gray-800 leading-relaxed focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-4 [&_h1]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mt-3 [&_h2]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h4]:text-base [&_h4]:font-semibold [&_h4]:mt-2 [&_h4]:mb-1 [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_li]:mb-1 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-gray-600 [&_blockquote]:my-2 [&_strong]:font-bold [&_em]:italic [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-gray-300 [&_th]:px-3 [&_th]:py-1.5 [&_th]:bg-gray-50 [&_th]:font-semibold [&_th]:text-left [&_td]:border [&_td]:border-gray-200 [&_td]:px-3 [&_td]:py-1.5">{{.ContentHTML}}</div>
+    <input type="hidden" name="content_override" id="content-override-input">
+  </div>
+
+  <div class="flex items-center gap-3 pt-4 border-t sticky bottom-0 bg-white pb-2">
+    <button type="submit" onclick="collectEditTerms()"
+            class="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">
+      Add to Queue
+    </button>
+    <button type="button" onclick="closeEditor()"
+            class="text-gray-600 px-4 py-2 rounded text-sm hover:bg-gray-100">
+      Cancel
+    </button>
+  </div>
+</form>
+{{end}}
+
+{{define "editor-toolbar"}}
+<div class="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border border-gray-200 border-b-0 rounded-t bg-gray-50">
+  <button type="button" onclick="editorCmd('bold')"
+          class="w-7 h-7 flex items-center justify-center text-xs font-bold rounded hover:bg-white hover:shadow-sm text-gray-700" title="Bold (Ctrl+B)">B</button>
+  <button type="button" onclick="editorCmd('italic')"
+          class="w-7 h-7 flex items-center justify-center text-xs italic rounded hover:bg-white hover:shadow-sm text-gray-700" title="Italic (Ctrl+I)">I</button>
+  <button type="button" onclick="editorCmd('underline')"
+          class="w-7 h-7 flex items-center justify-center text-xs underline rounded hover:bg-white hover:shadow-sm text-gray-700" title="Underline (Ctrl+U)">U</button>
+  <button type="button" onclick="editorCmd('strikeThrough')"
+          class="w-7 h-7 flex items-center justify-center text-xs line-through rounded hover:bg-white hover:shadow-sm text-gray-700" title="Strikethrough">S</button>
+  <span class="w-px h-4 bg-gray-300 mx-1"></span>
+  <button type="button" onclick="editorFormatBlock('h2')"
+          class="px-2 h-7 flex items-center text-xs font-semibold rounded hover:bg-white hover:shadow-sm text-gray-700" title="Heading 2">H2</button>
+  <button type="button" onclick="editorFormatBlock('h3')"
+          class="px-2 h-7 flex items-center text-xs font-semibold rounded hover:bg-white hover:shadow-sm text-gray-700" title="Heading 3">H3</button>
+  <button type="button" onclick="editorFormatBlock('h4')"
+          class="px-2 h-7 flex items-center text-xs font-semibold rounded hover:bg-white hover:shadow-sm text-gray-700" title="Heading 4">H4</button>
+  <button type="button" onclick="editorFormatBlock('p')"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-700" title="Paragraph">¶</button>
+  <span class="w-px h-4 bg-gray-300 mx-1"></span>
+  <button type="button" onclick="editorCmd('insertUnorderedList')"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-700" title="Bullet list">• List</button>
+  <button type="button" onclick="editorCmd('insertOrderedList')"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-700" title="Numbered list">1. List</button>
+  <span class="w-px h-4 bg-gray-300 mx-1"></span>
+  <button type="button" onclick="editorInsertLink()"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-700" title="Insert link">Link</button>
+  <button type="button" onclick="editorCmd('unlink')"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-500" title="Remove link">Unlink</button>
+  <span class="w-px h-4 bg-gray-300 mx-1"></span>
+  <button type="button" onclick="editorCmd('removeFormat')"
+          class="px-2 h-7 flex items-center text-xs rounded hover:bg-white hover:shadow-sm text-gray-500" title="Clear formatting">Clear</button>
+</div>
+{{end}}
+
+{{define "job-edit-form"}}
+<div class="flex items-center justify-between mb-6">
+  <h2 class="text-base font-bold text-gray-900">Edit Job</h2>
+  <button onclick="closeEditor()" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+</div>
+<form id="edit-job-form"
+      data-site="{{.Job.SiteKey}}"
+      data-cats="{{.Job.Categories}}"
+      data-tags="{{.Job.Tags}}"
+      hx-post="/api/queue/{{.Job.ID}}/update"
+      hx-target="#queue-table"
+      hx-swap="innerHTML">
+
+  <div class="mb-4">
+    <label class="block text-xs font-medium text-gray-700 mb-1">Title</label>
+    <input type="text" name="title" value="{{.Job.Title}}" required
+           class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+  </div>
+
+  <div class="mb-4">
+    <label class="block text-xs font-medium text-gray-700 mb-1">URL Slug</label>
+    <input type="text" name="slug" value="{{.Job.Slug}}"
+           placeholder="auto-generated from title if empty"
+           class="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+    <p class="text-xs text-gray-400 mt-1">Để trống = tự động từ title khi post</p>
+  </div>
+
+  <div class="mb-4 border-t pt-4">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-xs font-medium text-gray-700">Categories &amp; Tags</span>
+      <button type="button" onclick="loadEditTerms()"
+              class="ml-auto bg-gray-100 text-gray-700 px-3 py-1 rounded text-xs font-medium hover:bg-gray-200">
+        Load from WordPress
+      </button>
+    </div>
+    <div id="edit-terms-loading" class="hidden text-xs text-gray-400 py-2">Đang load...</div>
+    <div id="edit-terms-area" class="hidden grid grid-cols-2 gap-4 mb-3">
+      <div>
+        <label class="text-xs font-medium text-gray-500">Categories</label>
+        <div id="edit-cat-list" class="mt-1 max-h-36 overflow-y-auto border border-gray-200 rounded p-2 text-sm space-y-1"></div>
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Tags</label>
+        <div id="edit-tag-list" class="mt-1 max-h-36 overflow-y-auto border border-gray-200 rounded p-2 text-sm space-y-1"></div>
+      </div>
+    </div>
+    <div id="edit-terms-text" class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="text-xs font-medium text-gray-500">Categories</label>
+        <input type="text" id="edit-cat-text" value="{{.Job.Categories}}"
+               placeholder="cat1, cat2"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Tags</label>
+        <input type="text" id="edit-tag-text" value="{{.Job.Tags}}"
+               placeholder="tag1, tag2"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+    </div>
+  </div>
+
+  <input type="hidden" name="categories" id="edit-input-categories">
+  <input type="hidden" name="tags" id="edit-input-tags">
+
+  <!-- CTA -->
+  <div class="mb-4 border-t pt-4">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-xs font-medium text-gray-700">Call to Action</span>
+      {{if .Job.CTAURL}}<span class="text-[10px] text-green-600 bg-green-50 px-1.5 py-0.5 rounded">auto-detected</span>{{end}}
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="col-span-2">
+        <label class="text-xs font-medium text-gray-500">URL</label>
+        <input type="text" name="cta_url" value="{{.Job.CTAURL}}"
+               placeholder="https://affiliate-link.com"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Text</label>
+        <input type="text" name="cta_text" value="{{.Job.CTAText}}"
+               placeholder="Xem sản phẩm"
+               class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-gray-500">Style</label>
+        <select name="cta_style" class="mt-1 w-full border border-gray-200 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-400">
+          <option value="button"  {{if eq .Job.CTAStyle "button"}} selected{{end}}>Button (filled)</option>
+          <option value="outline" {{if eq .Job.CTAStyle "outline"}}selected{{end}}>Button (outline)</option>
+          <option value="banner"  {{if eq .Job.CTAStyle "banner"}} selected{{end}}>Banner</option>
+          <option value="card"    {{if eq .Job.CTAStyle "card"}}   selected{{end}}>Card</option>
+          <option value="minimal" {{if eq .Job.CTAStyle "minimal"}}selected{{end}}>Minimal</option>
+          <option value="text"    {{if eq .Job.CTAStyle "text"}}   selected{{end}}>Text link</option>
+        </select>
+      </div>
+    </div>
+    <!-- CTA samples -->
+    <div class="mt-3">
+      <p class="text-[10px] text-gray-400 mb-1.5">Quick pick:</p>
+      <div id="cta-samples" class="flex flex-wrap gap-1.5"></div>
+    </div>
+    <p class="text-[10px] text-gray-400 mt-2">CTA append cuối bài. Nếu có URL → tự thêm affiliate disclosure.</p>
+  </div>
+
+  <div class="mb-4 border-t pt-4">
+    <label class="text-xs font-medium text-gray-700 block mb-2">Content</label>
+    {{template "editor-toolbar" .}}
+    <div id="content-editor"
+         contenteditable="true"
+         class="border border-gray-200 rounded-b p-4 min-h-48 max-h-[52vh] overflow-y-auto text-sm text-gray-800 leading-relaxed focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-4 [&_h1]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mt-3 [&_h2]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h4]:text-base [&_h4]:font-semibold [&_h4]:mt-2 [&_h4]:mb-1 [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_li]:mb-1 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-gray-600 [&_blockquote]:my-2 [&_strong]:font-bold [&_em]:italic [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-gray-300 [&_th]:px-3 [&_th]:py-1.5 [&_th]:bg-gray-50 [&_th]:font-semibold [&_th]:text-left [&_td]:border [&_td]:border-gray-200 [&_td]:px-3 [&_td]:py-1.5">{{.ContentHTML}}</div>
+    <input type="hidden" name="content_override" id="content-override-input">
+  </div>
+
+  <div class="flex items-center gap-3 pt-4 border-t sticky bottom-0 bg-white pb-2">
+    <button type="submit" onclick="collectEditTerms()"
+            class="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">
+      Save Changes
+    </button>
+    <button type="button" onclick="closeEditor()"
+            class="text-gray-600 px-4 py-2 rounded text-sm hover:bg-gray-100">
+      Cancel
+    </button>
+  </div>
+</form>
 {{end}}

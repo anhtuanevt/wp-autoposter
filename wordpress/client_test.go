@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"wp-autoposter/wordpress"
 )
@@ -115,5 +116,27 @@ func TestCreatePost(t *testing.T) {
 	}
 	if post.ID != 101 {
 		t.Errorf("expected post ID 101, got %d", post.ID)
+	}
+}
+
+func TestCreatePost_TermSearchError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wp-json/wp/v2/categories" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	c := wordpress.NewClient(srv.URL, "admin", "wrong-pass")
+	_, err := c.CreatePost(&wordpress.CreatePostRequest{
+		Title:      "Test Post",
+		Content:    "<p>Hello</p>",
+		Status:     "publish",
+		Categories: []string{"Tech"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "search categories HTTP 401") {
+		t.Fatalf("expected term HTTP error, got %v", err)
 	}
 }

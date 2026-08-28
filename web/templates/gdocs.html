@@ -1,0 +1,159 @@
+{{define "content"}}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-bold">Google Docs Import</h1>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- Left: Form -->
+  <div class="bg-white rounded-lg border border-gray-200 p-6">
+    <h2 class="text-sm font-semibold text-gray-700 mb-4">Fetch from Google Docs</h2>
+    <form id="gdocs-form" onsubmit="return handleFetchDoc(event)">
+      <div class="grid gap-4">
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1">Google Docs URL <span class="text-red-500">*</span></label>
+          <input type="url" name="url" required placeholder="https://docs.google.com/document/d/..."
+                 class="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+          <p class="text-xs text-gray-400 mt-1">Document must be shared as "Anyone with the link"</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 mt-4">
+        <button type="submit" id="fetch-btn"
+                class="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700">
+          Fetch Content
+        </button>
+        <span id="fetch-loading" class="hidden text-xs text-gray-400">Fetching...</span>
+      </div>
+    </form>
+
+    <!-- Preview -->
+    <div id="gdocs-preview" class="hidden mt-6 border-t pt-4">
+      <h3 class="text-xs font-semibold text-gray-700 mb-2">Preview</h3>
+      <div id="gdocs-preview-content"
+           class="prose prose-sm max-w-none border border-gray-200 rounded p-4 max-h-[50vh] overflow-y-auto
+                  [&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-2
+                  [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mt-3 [&_h2]:mb-2
+                  [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1
+                  [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2
+                  [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_li]:mb-1
+                  [&_a]:text-blue-600 [&_a]:underline
+                  [&_blockquote]:border-l-4 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-gray-600 [&_blockquote]:my-2
+                  [&_strong]:font-bold [&_em]:italic
+                  [&_table]:w-full [&_table]:border-collapse [&_table]:my-3
+                  [&_th]:border [&_th]:border-gray-300 [&_th]:px-3 [&_th]:py-1.5 [&_th]:bg-gray-50 [&_th]:font-semibold [&_th]:text-left
+                  [&_td]:border [&_td]:border-gray-200 [&_td]:px-3 [&_td]:py-1.5"></div>
+      <div id="gdocs-preview-meta" class="text-xs text-gray-400 mt-2"></div>
+
+      <!-- Create Job Form (shown after fetch) -->
+      <div id="gdocs-create-job-section" class="hidden mt-4 border-t pt-4">
+        <h3 class="text-xs font-semibold text-gray-700 mb-3">Create Job</h3>
+        <form id="gdocs-create-job-form" onsubmit="return handleCreateGDocsJob(event)">
+          <input type="hidden" name="title" id="gdocs-title">
+          <input type="hidden" name="content" id="gdocs-content">
+          <input type="hidden" name="cta_text" id="gdocs-cta-text">
+          <input type="hidden" name="cta_url" id="gdocs-cta-url">
+
+          <div class="grid gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Site</label>
+              <select name="site_key" required class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                {{range .Sites}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Scheduled</label>
+              <input type="datetime-local" name="scheduled"
+                     class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+              <p class="text-xs text-gray-400 mt-1">Leave empty = auto-schedule by interval</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="checkbox" name="draft_mode" id="gdocs-draft-mode" class="rounded">
+              <label for="gdocs-draft-mode" class="text-xs font-medium text-gray-700">Save as draft</label>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 mt-4">
+            <button type="submit"
+                    class="bg-green-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-green-700">
+              Create Job
+            </button>
+            <span id="gdocs-create-job-feedback" class="text-xs text-gray-400"></span>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function handleFetchDoc(e) {
+  e.preventDefault();
+  var form = document.getElementById('gdocs-form');
+  var btn = document.getElementById('fetch-btn');
+  var loading = document.getElementById('fetch-loading');
+  var preview = document.getElementById('gdocs-preview');
+
+  btn.disabled = true;
+  loading.classList.remove('hidden');
+  preview.classList.add('hidden');
+
+  var data = new FormData(form);
+
+  fetch('/api/gdocs/fetch', { method: 'POST', body: data })
+    .then(function(r) {
+      if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
+      return r.json();
+    })
+    .then(function(resp) {
+      document.getElementById('gdocs-preview-content').innerHTML = resp.html;
+      document.getElementById('gdocs-preview-meta').textContent = resp.title || '';
+      document.getElementById('gdocs-title').value = resp.title || '';
+      document.getElementById('gdocs-content').value = resp.content || '';
+      document.getElementById('gdocs-cta-text').value = resp.cta_text || '';
+      document.getElementById('gdocs-cta-url').value = resp.cta_url || '';
+      document.getElementById('gdocs-create-job-section').classList.remove('hidden');
+      preview.classList.remove('hidden');
+      btn.disabled = false;
+      loading.classList.add('hidden');
+    })
+    .catch(function(err) {
+      document.getElementById('gdocs-preview-content').innerHTML = '<div class="text-red-500 text-sm">Error: ' + escHtml(err.message) + '</div>';
+      document.getElementById('gdocs-create-job-section').classList.add('hidden');
+      preview.classList.remove('hidden');
+      btn.disabled = false;
+      loading.classList.add('hidden');
+    });
+  return false;
+}
+
+function handleCreateGDocsJob(e) {
+  e.preventDefault();
+  var form = document.getElementById('gdocs-create-job-form');
+  var feedback = document.getElementById('gdocs-create-job-feedback');
+  var data = new FormData(form);
+  data.append('draft_mode', document.getElementById('gdocs-draft-mode').checked ? '1' : '0');
+
+  feedback.textContent = 'Creating...';
+  feedback.className = 'text-xs text-gray-400';
+
+  fetch('/api/queue/create-ai', { method: 'POST', body: data })
+    .then(function(r) {
+      if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
+      return r.json();
+    })
+    .then(function(resp) {
+      feedback.textContent = 'Job created! ID: ' + resp.id;
+      feedback.className = 'text-xs text-green-600 font-medium';
+    })
+    .catch(function(err) {
+      feedback.textContent = 'Error: ' + err.message;
+      feedback.className = 'text-xs text-red-500';
+    });
+  return false;
+}
+
+function escHtml(s) {
+  var d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+</script>
+{{end}}

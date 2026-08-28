@@ -59,7 +59,7 @@ func main() {
 		database.SetSetting("interval_minutes", fmt.Sprintf("%d", cfg.Queue.IntervalMinutes))
 	}
 
-	sched := scheduler.New(database)
+	sched := scheduler.New(database, cfg)
 	sched.Start()
 	defer sched.Stop()
 

@@ -12,6 +12,7 @@ import (
 type CreatePostRequest struct {
 	Title         string
 	Content       string
+	Excerpt       string
 	Status        string
 	Slug          string
 	Categories    []string
@@ -22,6 +23,7 @@ type CreatePostRequest struct {
 type createPostBody struct {
 	Title         string `json:"title"`
 	Content       string `json:"content"`
+	Excerpt       string `json:"excerpt,omitempty"`
 	Status        string `json:"status"`
 	Slug          string `json:"slug,omitempty"`
 	Categories    []int  `json:"categories,omitempty"`
@@ -39,10 +41,16 @@ func (c *Client) CreatePost(req *CreatePostRequest) (*WPPost, error) {
 		return nil, fmt.Errorf("resolve tags: %w", err)
 	}
 
+	status := req.Status
+	if status == "" {
+		status = "publish"
+	}
+
 	body := createPostBody{
 		Title:         req.Title,
 		Content:       req.Content,
-		Status:        req.Status,
+		Excerpt:       req.Excerpt,
+		Status:        status,
 		Slug:          req.Slug,
 		Categories:    catIDs,
 		Tags:          tagIDs,
@@ -103,6 +111,11 @@ func (c *Client) findOrCreateTerm(taxonomy, name string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return 0, fmt.Errorf("search %s HTTP %d: %s", taxonomy, resp.StatusCode, string(body))
+	}
 	var terms []WPTerm
 	if err := decodeJSON(resp, &terms); err != nil {
 		return 0, err
@@ -121,6 +134,11 @@ func (c *Client) findOrCreateTerm(taxonomy, name string) (int, error) {
 	createResp, err := c.HTTP.Do(createReq)
 	if err != nil {
 		return 0, err
+	}
+	if createResp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(createResp.Body)
+		createResp.Body.Close()
+		return 0, fmt.Errorf("create %s HTTP %d: %s", taxonomy, createResp.StatusCode, string(body))
 	}
 	var created WPTerm
 	if err := decodeJSON(createResp, &created); err != nil {

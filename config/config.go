@@ -12,6 +12,7 @@ type Config struct {
 	Queue  QueueConfig  `yaml:"queue"`
 	Sites  []SiteConfig `yaml:"sites"`
 	Auth   AuthConfig   `yaml:"auth"`
+	AI     AIConfig     `yaml:"ai"`
 }
 
 type AuthConfig struct {
@@ -33,6 +34,16 @@ type SiteConfig struct {
 	URL         string `yaml:"url"`
 	Username    string `yaml:"username"`
 	AppPassword string `yaml:"app_password"`
+}
+
+type AIConfig struct {
+	OpenAIAPIKey        string `yaml:"openai_api_key"`
+	OpenAIModel         string `yaml:"openai_model"`
+	ClaudeAPIKey        string `yaml:"claude_api_key"`
+	ClaudeModel         string `yaml:"claude_model"`
+	DefaultVendor       string `yaml:"default_vendor"`
+	DefaultLanguage     string `yaml:"default_language"`
+	GDocsCredentialsFile string `yaml:"gdocs_credentials_file"`
 }
 
 func Load(path string) (*Config, error) {
